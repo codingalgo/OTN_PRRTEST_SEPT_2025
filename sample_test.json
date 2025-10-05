@@ -1,0 +1,24 @@
+[
+  {
+    "command_name": "Echo Test",
+    "command": "echo Hello World",
+    "expected": "Hello",
+    "negative": "",
+    "wait_till": "2",
+    "print_after": "",
+    "message": "Simple echo test",
+    "retries": "1",
+    "n_chars": "50"
+  },
+  {
+    "command_name": "Sleep Test",
+    "command": "sleep 1",
+    "expected": "",
+    "negative": "",
+    "wait_till": "1",
+    "print_after": "",
+    "message": "Test sleep command",
+    "retries": "1",
+    "n_chars": "50"
+  }
+]
