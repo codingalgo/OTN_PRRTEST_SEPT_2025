@@ -105,6 +105,7 @@ The Test Tool is a Python-based GUI application designed for automated serial de
   - Real-time log display
   - Debug mode support
   - HTML report generation
+  - Pattern monitoring across test session
   
 - **Architecture**:
   ```
@@ -112,6 +113,7 @@ The Test Tool is a Python-based GUI application designed for automated serial de
   ├── ui_queue (log messages)
   ├── _poll_queues() [every 100ms]
   ├── _run_loop() [worker thread]
+  ├── Pattern monitoring
   └── Export functionality
   ```
 
@@ -119,15 +121,20 @@ The Test Tool is a Python-based GUI application designed for automated serial de
   ```
   User clicks "Run All"
     → Validate connection
+    → Separate PATTERN commands from normal commands
     → Create test matrix (iterations × commands)
     → Launch _run_loop() thread
-    → For each test:
+    → For each normal test:
         1. Send command via serial
         2. Wait for response (with timeout)
         3. Check expected/negative strings
         4. Apply retry logic
         5. Update UI and logs
         6. Store results
+    → For each PATTERN test:
+        1. Scan complete history for pattern
+        2. Extract all matches with timestamps
+        3. Store pattern results
     → Enable export when complete
   ```
 
@@ -139,6 +146,7 @@ The Test Tool is a Python-based GUI application designed for automated serial de
   - Search functionality
   - Print-friendly layout
   - Full log expansion
+  - Pattern monitoring results display
   
 - **Output Structure**:
   ```
@@ -151,7 +159,11 @@ The Test Tool is a Python-based GUI application designed for automated serial de
   │   ├── Search Box
   │   ├── Filter Buttons
   │   └── Toggle Technical Columns
-  ├── Results Table
+  ├── Pattern Monitoring Section (Collapsible)
+  │   ├── Pattern name and occurrence count (summary)
+  │   ├── Expandable details: pattern text and description
+  │   └── Nested expandable table of all matches with timestamps
+  ├── Normal Test Results Table
   │   └── Per-iteration grouping
   └── JavaScript Interactivity
   ```
@@ -280,7 +292,7 @@ with open("session.log", "a", encoding="utf-8", buffering=1) as f:
 
 ## Test Validation Logic
 
-### Test Success Criteria
+### Normal Test Success Criteria
 
 ```
 ┌─────────────────────────────────────┐
@@ -329,11 +341,55 @@ with open("session.log", "a", encoding="utf-8", buffering=1) as f:
         └──────┘
 ```
 
+### Pattern Monitoring Logic
+
+```
+┌──────────────────────────────────────┐
+│   Command name starts with "PATTERN" │
+└─────────────┬────────────────────────┘
+              │
+              ▼
+      ┌───────────────────┐
+      │  Store for later  │
+      │  processing       │
+      └─────────┬─────────┘
+              │
+              ▼
+┌──────────────────────────────────────┐
+│  After all normal tests complete    │
+└─────────────┬────────────────────────┘
+              │
+              ▼
+      ┌────────────────────┐
+      │  Scan complete      │
+      │  session history    │
+      └─────────┬──────────┘
+              │
+              ▼
+      ┌────────────────────┐
+      │  Find all pattern  │
+      │  occurrences       │
+      └─────────┬──────────┘
+              │
+              ▼
+      ┌────────────────────┐
+      │  Extract snippets  │
+      │  with timestamps   │
+      └─────────┬──────────┘
+              │
+              ▼
+      ┌────────────────────┐
+      │  Store pattern     │
+      │  results           │
+      └────────────────────┘
+```
+
 ### Retry Logic
 - Configurable per command (1-N retries)
 - Only retries on FAIL
 - Stops on first PASS
 - Each retry waits full timeout period
+- Not applicable to PATTERN monitoring tests
 
 ## Data Sanitization
 
@@ -430,9 +486,56 @@ pyserial (serial port communication)
 tkinter (GUI framework, built-in Python)
 ```
 
+## Pattern Monitoring Feature
+
+### Overview
+Pattern monitoring allows tracking specific text patterns throughout an entire test session without sending commands to the device.
+
+### Implementation Details
+
+**Identification:**
+- Tests with `command_name` starting with "PATTERN" (case-insensitive)
+- Example: "PATTERN Error Monitor", "PATTERN Temperature Alert"
+
+**Execution:**
+1. During test setup, PATTERN tests are separated from normal tests
+2. PATTERN tests show "MONITORING" status during execution
+3. After all normal tests complete, pattern analysis runs
+4. Complete session history is scanned for pattern matches
+
+**Data Collection:**
+```python
+# Pattern match structure
+{
+    "timestamp": "HH:MM:SS",
+    "line": "full matching line",
+    "snippet": "extracted text after print_after"
+}
+```
+
+**Result Storage:**
+```python
+pattern_result = {
+    "pattern_name": str,
+    "pattern": str,
+    "print_after": str,
+    "message": str,
+    "n_chars": int,
+    "matches": [match1, match2, ...],
+    "total_count": int
+}
+```
+
+### Use Cases
+- Error/warning detection across test run
+- Status change monitoring
+- Event counting and timing
+- Non-intrusive observation
+
 ## Version History
 
 **v4.3** (Current)
 - Fixed log flushing for device reboots
 - Synchronized Found field between GUI and HTML
 - Improved snippet extraction logic
+- Pattern monitoring feature for session-wide text tracking

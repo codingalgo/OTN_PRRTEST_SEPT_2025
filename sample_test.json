@@ -1,5 +1,27 @@
 [
   {
+    "command_name": "PATTERN - Monitor Errors",
+    "command": "",
+    "expected": "ERROR",
+    "negative": "",
+    "wait_till": "",
+    "print_after": "ERROR:",
+    "message": "Track all error occurrences in device logs",
+    "retries": "",
+    "n_chars": "80"
+  },
+  {
+    "command_name": "PATTERN - Monitor Temperature",
+    "command": "",
+    "expected": "Temp:",
+    "negative": "",
+    "wait_till": "",
+    "print_after": "Temp:",
+    "message": "Track temperature readings",
+    "retries": "",
+    "n_chars": "20"
+  },
+  {
     "command_name": "Echo Test",
     "command": "echo Hello World",
     "expected": "Hello",

@@ -5,10 +5,13 @@ import html
 import webbrowser
 import tkinter.messagebox as messagebox
 
-def export_to_html(results, filename="results.html", execution_time=None):
-    if not results:
+def export_to_html(results, filename="results.html", execution_time=None, pattern_matches=None):
+    if not results and not pattern_matches:
         messagebox.showerror("No Results", "No results to export.")
         return None
+    
+    if pattern_matches is None:
+        pattern_matches = []
 
     now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -87,6 +90,78 @@ def export_to_html(results, filename="results.html", execution_time=None):
     }
     .failed-section h2 { color: #dc3545; margin-top: 0; }
     
+    .pattern-section {
+        background: #e7f3ff;
+        padding: 20px;
+        border-radius: 8px;
+        border: 2px solid #2196F3;
+        margin-bottom: 20px;
+    }
+    .pattern-section h2 { 
+        color: #2196F3; 
+        margin-top: 0;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+    .pattern-box {
+        background: white;
+        padding: 15px;
+        border-radius: 6px;
+        margin-bottom: 15px;
+        border-left: 4px solid #2196F3;
+    }
+    .pattern-box h3 {
+        margin-top: 0;
+        color: #333;
+    }
+    .pattern-box details summary {
+        cursor: pointer;
+        user-select: none;
+        font-weight: bold;
+        font-size: 16px;
+        padding: 5px 0;
+        color: #2196F3;
+        transition: color 0.2s;
+    }
+    .pattern-box details summary:hover {
+        color: #0d6efd;
+    }
+    .pattern-box details[open] summary {
+        margin-bottom: 10px;
+    }
+    .pattern-box details details summary {
+        font-weight: normal;
+        font-size: 14px;
+        color: #555;
+    }
+    .pattern-count {
+        background: #2196F3;
+        color: white;
+        padding: 4px 12px;
+        border-radius: 12px;
+        font-size: 14px;
+        font-weight: bold;
+    }
+    .pattern-table {
+        width: 100%;
+        margin-top: 10px;
+        border-collapse: collapse;
+    }
+    .pattern-table th {
+        background: #2196F3;
+        color: white;
+        padding: 10px;
+        text-align: left;
+    }
+    .pattern-table td {
+        padding: 8px;
+        border-bottom: 1px solid #ddd;
+    }
+    .pattern-table tr:hover {
+        background: #f5f5f5;
+    }
+    
     table { 
         border-collapse: collapse; 
         width: 100%; 
@@ -131,9 +206,9 @@ def export_to_html(results, filename="results.html", execution_time=None):
     </style>
     """
 
-    total = len(results)
-    passed = sum(1 for r in results if r.get("result") == "PASS")
-    failed = sum(1 for r in results if r.get("result") == "FAIL")
+    total = len(results) if results else 0
+    passed = sum(1 for r in results if r.get("result") == "PASS") if results else 0
+    failed = sum(1 for r in results if r.get("result") == "FAIL") if results else 0
     pass_rate = (passed / total * 100) if total > 0 else 0
     fail_rate = (failed / total * 100) if total > 0 else 0
     
@@ -174,13 +249,71 @@ def export_to_html(results, filename="results.html", execution_time=None):
     </div>
     """
     
+    # Build pattern monitoring section
+    pattern_html = ""
+    if pattern_matches:
+        total_patterns = len(pattern_matches)
+        pattern_html = f"""
+        <div class="pattern-section">
+            <h2>📊 Pattern Monitoring Results <span class="pattern-count">{total_patterns} pattern(s) tracked</span></h2>
+        """
+        
+        for pm in pattern_matches:
+            pattern_name = html.escape(pm.get("pattern_name", ""))
+            pattern = html.escape(pm.get("pattern", ""))
+            message = html.escape(pm.get("message", ""))
+            total_count = pm.get("total_count", 0)
+            matches = pm.get("matches", [])
+            
+            pattern_html += f"""
+            <div class="pattern-box">
+                <details>
+                    <summary style="cursor: pointer; font-weight: bold; font-size: 16px; padding: 5px 0;">
+                        ▶ {pattern_name} - {total_count} occurrence(s)
+                    </summary>
+                    <div style="margin-top: 10px;">
+                        <p><strong>Pattern:</strong> "{pattern}"</p>
+                        {f'<p><strong>Description:</strong> {message}</p>' if message else ''}
+                        
+                        <details style="margin-top: 10px;">
+                            <summary style="cursor: pointer; padding: 5px 0;">
+                                ▶ View All {total_count} Match(es)
+                            </summary>
+                            <table class="pattern-table" style="margin-top: 10px;">
+                                <tr>
+                                    <th style="width: 120px;">Timestamp</th>
+                                    <th>Found (extracted text)</th>
+                                </tr>
+            """
+            
+            for match in matches:
+                timestamp = html.escape(match.get("timestamp", ""))
+                snippet = html.escape(match.get("snippet", ""))
+                pattern_html += f"""
+                                <tr>
+                                    <td>{timestamp}</td>
+                                    <td><pre style="margin: 0; background: transparent; padding: 0;">{snippet}</pre></td>
+                                </tr>
+                """
+            
+            pattern_html += """
+                            </table>
+                        </details>
+                    </div>
+                </details>
+            </div>
+            """
+        
+        pattern_html += "</div>"
+    
     # Group results by iteration
     iterations = {}
-    for r in results:
-        it = r.get("iteration", 1)
-        if it not in iterations:
-            iterations[it] = []
-        iterations[it].append(r)
+    if results:
+        for r in results:
+            it = r.get("iteration", 1)
+            if it not in iterations:
+                iterations[it] = []
+            iterations[it].append(r)
     
     rows = ""
     for iteration_num in sorted(iterations.keys()):
@@ -335,6 +468,21 @@ def export_to_html(results, filename="results.html", execution_time=None):
     </script>
     """
     
+    # Build normal test table section
+    test_table_html = ""
+    if results:
+        test_table_html = f"""
+        <h2>📋 Normal Test Results</h2>
+        <table>
+          <tr>
+            <th>Iteration</th><th>Command Name</th><th>Command</th><th>Expected</th><th>Negative</th>
+            <th class="technical-col">Wait Till</th><th class="technical-col">Print After</th><th>Message</th><th class="technical-col">Retries</th>
+            <th>Found (n_chars after print_after)</th><th>Result</th>
+          </tr>
+          {rows}
+        </table>
+        """
+    
     html_content = f"""
     <html>
     <head><meta charset="utf-8"><title>Test Results</title>{css}</head>
@@ -343,14 +491,8 @@ def export_to_html(results, filename="results.html", execution_time=None):
     <p style="color: #666;">Generated: {now}</p>
     {summary_html}
     {controls_html}
-    <table>
-      <tr>
-        <th>Iteration</th><th>Command Name</th><th>Command</th><th>Expected</th><th>Negative</th>
-        <th class="technical-col">Wait Till</th><th class="technical-col">Print After</th><th>Message</th><th class="technical-col">Retries</th>
-        <th>Found (n_chars after print_after)</th><th>Result</th>
-      </tr>
-      {rows}
-    </table>
+    {pattern_html}
+    {test_table_html}
     {javascript}
     </body></html>
     """

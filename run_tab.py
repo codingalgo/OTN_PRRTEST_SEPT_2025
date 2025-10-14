@@ -20,6 +20,7 @@ class RunTab:
         self.running = False
         self.stop_flag = False
         self.results = []
+        self.pattern_matches = []
         self.iterations = tk.IntVar(value=1)
         self.execution_start_time = None
         self.execution_time = None
@@ -127,6 +128,54 @@ class RunTab:
                 pass
         self.frame.after(self.POLL_MS, self._poll_queues)
 
+    def _process_pattern_at_end(self, cmd):
+        """Process PATTERN monitoring using complete log history after all tests finish"""
+        pattern = (cmd.get("expected") or "").strip()
+        print_after = (cmd.get("print_after") or "").strip()
+        n_chars = cmd.get("n_chars", "50")
+        conn = self.connection_tab
+        
+        if not pattern:
+            self.enqueue_log("[PATTERN] No pattern specified in 'expected' field")
+            return
+        
+        # Monitor entire session history for pattern
+        matches = []
+        with conn.history_lock:
+            for line in conn.history:
+                if pattern in line:
+                    # Extract snippet using same logic as normal tests
+                    snippet = self._extract_snippet(line, print_after, n_chars)
+                    timestamp = time.strftime("%H:%M:%S")
+                    matches.append({
+                        "timestamp": timestamp,
+                        "line": line,
+                        "snippet": snippet
+                    })
+        
+        # Store pattern results
+        pattern_result = {
+            "pattern_name": cmd.get("command_name", ""),
+            "pattern": pattern,
+            "print_after": print_after,
+            "message": cmd.get("message", ""),
+            "n_chars": n_chars,
+            "matches": matches,
+            "total_count": len(matches)
+        }
+        self.pattern_matches.append(pattern_result)
+        
+        # Update all matching tree items for this pattern
+        for item_id in self.tree.get_children():
+            values = list(self.tree.item(item_id, "values"))
+            if values[1] == cmd.get("command_name", ""):
+                found_text = f"Found {len(matches)} occurrences"
+                values[9] = found_text
+                values[10] = "PASS"
+                self.tree.item(item_id, values=values, tags=("pass",))
+        
+        self.enqueue_log(f"[PATTERN] {cmd.get('command_name', '')}: Found {len(matches)} occurrences of '{pattern}'")
+
     def run_all(self):
         if self.running:
             return
@@ -135,8 +184,15 @@ class RunTab:
             return
 
         self.results.clear()
+        self.pattern_matches.clear()
+        self.active_patterns = []  # Store pattern configs to monitor throughout run
         for r in self.tree.get_children():
             self.tree.delete(r)
+
+        # Separate PATTERN commands from normal commands
+        for cmd in list(self.editor_tab.data):
+            if cmd.get("command_name", "").upper().startswith("PATTERN"):
+                self.active_patterns.append(cmd)
 
         for it in range(1, self.iterations.get()+1):
             for cmd in list(self.editor_tab.data):
@@ -193,6 +249,13 @@ class RunTab:
             self.tree.item(item_id, tags=("running",))
             self.tree.set(item_id, "result", "RUNNING")
             self.tree.see(item_id)  # Auto-scroll to current running test
+
+            # Skip PATTERN commands during execution - they'll be processed at the end
+            if cmd['command_name'].upper().startswith("PATTERN"):
+                self.tree.item(item_id, tags=("pass",))
+                self.tree.set(item_id, "result", "MONITORING")
+                values[10] = "MONITORING"
+                continue
 
             retries = int(cmd.get("retries", "1") or "1")
             if retries < 1:
@@ -320,6 +383,12 @@ class RunTab:
                 first_command_done = True
                 self.frame.after(0, lambda: self.export_button.config(state="normal"))
 
+        # Process pattern monitoring after all tests complete
+        if self.active_patterns:
+            self.enqueue_log("[PATTERN] Processing pattern monitoring results...")
+            for pattern_cmd in self.active_patterns:
+                self._process_pattern_at_end(pattern_cmd)
+        
         self.running = False
         if self.execution_start_time:
             self.execution_time = time.time() - self.execution_start_time
@@ -333,7 +402,7 @@ class RunTab:
         self.enqueue_log("[STOP] Execution stopped by user.")
 
     def export_html(self):
-        if not self.results:
+        if not self.results and not self.pattern_matches:
             messagebox.showerror("No Results", "No results to export.")
             return
-        export_to_html(self.results, execution_time=self.execution_time)
+        export_to_html(self.results, execution_time=self.execution_time, pattern_matches=self.pattern_matches)
